@@ -37,6 +37,9 @@ Le tag recherché est modifiable dans « Tag recherché » (plusieurs valeurs po
 - Recherche : `GET /api/search?bbox=…&filter="semantics.osm|traffic_sign"='FR:M12'`.
   Ce filtre renvoie aussi les images dont le tag n'est présent que sur une annotation : l'outil ne garde
   que celles où le tag est dans `properties.semantics` (image) et dans aucune `properties.annotations[].semantics`.
+- Sur les instances Panoramax (pas sur le méta-catalogue), la recherche demande un tri par date
+  (`sortby=-ts`) : l'API Panoramax 2.17 renvoie une erreur HTTP 500 quand on combine `filter` et `bbox`
+  avec son tri implicite par distance.
 - La commune (ou l'EPCI) est interrogée par cases d'environ 0,03° (≈ 2,5 km), en ne gardant que les cases qui touchent
   son contour : sur certaines instances (ex. `panoramax.ign.fr`), une recherche par tag sur une grande zone
   dense dépasse le délai du serveur et renvoie une erreur HTTP 500.

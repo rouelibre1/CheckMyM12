@@ -582,6 +582,11 @@
 		});
 	}
 
+	function isMetaCatalog(apiBase) {
+		try { return new URL(apiBase).host === "api.panoramax.xyz"; }
+		catch { return false; }
+	}
+
 	/**
 	 * Errors worth retrying on smaller areas: server errors (timeouts show up as HTTP 500/504), rate limiting,
 	 * and network failures (gateway errors without CORS headers, connection reset, response cut while reading…),
@@ -599,6 +604,10 @@
 		const found = new Map();
 		const stats = { requests: 0, successes: 0, errors: 0, truncated: false, errorSplits: 0, failedAreas: 0, lastError: null };
 		const progress = () => onProgress(found.size, stats);
+		// Panoramax API 2.17 fails (HTTP 500) on `filter` + `bbox` with its implicit "distance to bbox center"
+		// sort (ORDER BY on a column missing from its intermediate query). An explicit sort avoids it.
+		// The meta-catalog is another software, with other sortable fields: no explicit sort there.
+		const explicitSort = !isMetaCatalog(apiBase);
 		// Aborted either by the user (cancel) or when the server is considered down
 		const abortAll = new AbortController();
 		signal.addEventListener("abort", () => abortAll.abort());
@@ -610,6 +619,7 @@
 				limit: String(SEARCH_LIMIT),
 				filter,
 			});
+			if(explicitSort) { params.set("sortby", "-ts"); }
 			let data;
 			try {
 				// Deeper (smaller) areas first: a failing area is explored down before moving on to the next one
