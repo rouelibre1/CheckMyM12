@@ -32,7 +32,8 @@ code { background: var(--code-bg); padding: 0 .25em; border-radius: 3px; }
 
 form {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	/* Two fields side by side, one column below 960px (see media queries at the end). */
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 1rem;
 	align-items: start;
 	padding: 1rem;
@@ -53,6 +54,8 @@ input[type="text"], input[type="url"], select {
 	border: 1px solid var(--border);
 	border-radius: 5px;
 	font-size: 1rem;
+	min-width: 0;
+	max-width: 100%;
 }
 
 .actions { grid-column: 1 / -1; display: flex; gap: .5rem; }
@@ -145,6 +148,11 @@ button:disabled { opacity: .5; cursor: default; }
 .task .check-state.err { color: var(--err); }
 
 footer { margin-top: 2rem; color: var(--muted); font-size: .85rem; }
+
+/* The "Source" labels need about 450px: stack the fields before they get truncated. */
+@media (max-width: 960px) {
+	form { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 640px) {
 	.task { grid-template-columns: 1fr; }
