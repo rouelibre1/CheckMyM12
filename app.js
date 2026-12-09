@@ -830,7 +830,7 @@
 	// ---------------------------------------------------------------------------------------------
 	async function recheck(task) {
 		task.checkState = { level: "", text: "Vérification…" };
-		renderTasks();
+		renderTask(task);
 		try {
 			const url = task.collection
 				? `${task.apiBase}/collections/${encodeURIComponent(task.collection)}/items/${encodeURIComponent(task.id)}`
@@ -853,7 +853,7 @@
 		catch(err) {
 			task.checkState = { level: "err", text: err.status === 404 ? "Image introuvable" : `Erreur : ${err.message}` };
 		}
-		renderTasks();
+		renderTask(task);
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -865,7 +865,7 @@
 		return isNaN(d) ? iso : d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 	}
 
-	// The list is rebuilt on every change: remember which control had focus so keyboard users
+	// Rows are rebuilt when they change: remember which control had focus so keyboard users
 	// stay where they were. If that task is now hidden, move to the same control on a neighbour.
 	function focusedTaskControl() {
 		const el = document.activeElement;
@@ -888,100 +888,132 @@
 		(control || taskList).focus({ preventScroll: !control });
 	}
 
-	function renderTasks() {
-		const savedFocus = focusedTaskControl();
+	function updateCounters() {
 		const total = tasks.length;
 		const doneCount = tasks.filter(t => isDone(t.id)).length;
 		countersEl.textContent = `${total - doneCount} à traiter · ${doneCount} traitée(s) · ${total} au total`;
+	}
 
-		const hideDone = hideDoneInput.checked;
+	function isTaskVisible(task) {
+		return !(hideDoneInput.checked && isDone(task.id));
+	}
+
+	// Rebuilds the whole list: used after a search or when the "hide done" filter changes.
+	function renderTasks() {
+		const savedFocus = focusedTaskControl();
+		updateCounters();
 		const fragment = document.createDocumentFragment();
 		tasks.forEach((task, i) => {
-			const done = isDone(task.id);
-			if(hideDone && done) { return; }
-
-			const li = document.createElement("li");
-			li.className = "task" + (done ? " done" : "");
-			li.dataset.taskId = task.id;
-
-			const index = document.createElement("span");
-			index.className = "index";
-			index.textContent = String(i + 1);
-			li.appendChild(index);
-
-			const thumbLink = document.createElement("a");
-			thumbLink.href = viewerUrl(task);
-			thumbLink.target = "_blank";
-			thumbLink.rel = "noopener";
-			const img = document.createElement("img");
-			img.className = "thumb";
-			img.loading = "lazy";
-			img.alt = `Miniature de l'image ${task.id}`;
-			if(task.thumb) { img.src = task.thumb; }
-			thumbLink.appendChild(img);
-			li.appendChild(thumbLink);
-
-			const meta = document.createElement("div");
-			meta.className = "meta";
-
-			const title = document.createElement("strong");
-			title.textContent = formatDate(task.datetime) || task.id;
-			meta.appendChild(title);
-
-			const line1 = document.createElement("span");
-			line1.className = "line";
-			line1.textContent = [task.instanceName, task.producer && `par ${task.producer}`].filter(Boolean).join(" · ");
-			meta.appendChild(line1);
-
-			const line2 = document.createElement("span");
-			line2.className = "line";
-			line2.textContent = `${task.id} · ${task.lat.toFixed(6)}, ${task.lon.toFixed(6)}`;
-			meta.appendChild(line2);
-
-			const buttons = document.createElement("div");
-			buttons.className = "buttons";
-
-			const open = document.createElement("a");
-			open.className = "open-link";
-			open.href = viewerUrl(task);
-			open.target = "_blank";
-			open.rel = "noopener";
-			open.dataset.control = "open";
-			open.textContent = "Ouvrir dans Panoramax ↗";
-			buttons.appendChild(open);
-
-			const checkBtn = document.createElement("button");
-			checkBtn.type = "button";
-			checkBtn.dataset.control = "recheck";
-			checkBtn.textContent = "Revérifier";
-			checkBtn.addEventListener("click", () => recheck(task));
-			buttons.appendChild(checkBtn);
-
-			const doneLabel = document.createElement("label");
-			const doneBox = document.createElement("input");
-			doneBox.type = "checkbox";
-			doneBox.dataset.control = "done";
-			doneBox.checked = done;
-			doneBox.addEventListener("change", () => {
-				setDone(task.id, doneBox.checked);
-				renderTasks();
-			});
-			doneLabel.append(doneBox, " Traitée");
-			buttons.appendChild(doneLabel);
-
-			if(task.checkState) {
-				const state = document.createElement("span");
-				state.className = `check-state ${task.checkState.level}`;
-				state.textContent = task.checkState.text;
-				buttons.appendChild(state);
-			}
-
-			meta.appendChild(buttons);
-			li.appendChild(meta);
-			fragment.appendChild(li);
+			if(isTaskVisible(task)) { fragment.appendChild(buildTaskItem(task, i)); }
 		});
 		taskList.replaceChildren(fragment);
 		restoreTaskFocus(savedFocus);
+	}
+
+	// Updates one task's row in place, so re-checking hundreds of images stays linear.
+	function renderTask(task) {
+		const savedFocus = focusedTaskControl();
+		updateCounters();
+		const current = [...taskList.children].find(li => li.dataset.taskId === task.id);
+		const visible = isTaskVisible(task);
+		if(current && visible) {
+			current.replaceWith(buildTaskItem(task, tasks.indexOf(task)));
+		}
+		else if(current) {
+			current.remove();
+		}
+		else if(visible) {
+			renderTasks(); // a hidden task became visible again: rebuild to keep the order
+			return;
+		}
+		restoreTaskFocus(savedFocus);
+	}
+
+	function buildTaskItem(task, i) {
+		const done = isDone(task.id);
+		const li = document.createElement("li");
+		li.className = "task" + (done ? " done" : "");
+		li.dataset.taskId = task.id;
+
+		const index = document.createElement("span");
+		index.className = "index";
+		index.textContent = String(i + 1);
+		li.appendChild(index);
+
+		// Mouse shortcut only: the "Ouvrir dans Panoramax" link below is the accessible one.
+		const thumbLink = document.createElement("a");
+		thumbLink.href = viewerUrl(task);
+		thumbLink.target = "_blank";
+		thumbLink.rel = "noopener";
+		thumbLink.tabIndex = -1;
+		thumbLink.setAttribute("aria-hidden", "true");
+		const img = document.createElement("img");
+		img.className = "thumb";
+		img.loading = "lazy";
+		img.alt = "";
+		if(task.thumb) { img.src = task.thumb; }
+		thumbLink.appendChild(img);
+		li.appendChild(thumbLink);
+
+		const meta = document.createElement("div");
+		meta.className = "meta";
+
+		const title = document.createElement("strong");
+		title.textContent = formatDate(task.datetime) || task.id;
+		meta.appendChild(title);
+
+		const line1 = document.createElement("span");
+		line1.className = "line";
+		line1.textContent = [task.instanceName, task.producer && `par ${task.producer}`].filter(Boolean).join(" · ");
+		meta.appendChild(line1);
+
+		const line2 = document.createElement("span");
+		line2.className = "line";
+		line2.textContent = `${task.id} · ${task.lat.toFixed(6)}, ${task.lon.toFixed(6)}`;
+		meta.appendChild(line2);
+
+		const buttons = document.createElement("div");
+		buttons.className = "buttons";
+
+		const open = document.createElement("a");
+		open.className = "open-link";
+		open.href = viewerUrl(task);
+		open.target = "_blank";
+		open.rel = "noopener";
+		open.dataset.control = "open";
+		open.textContent = "Ouvrir dans Panoramax ↗";
+		open.setAttribute("aria-label", "Ouvrir dans Panoramax (nouvel onglet)");
+		buttons.appendChild(open);
+
+		const checkBtn = document.createElement("button");
+		checkBtn.type = "button";
+		checkBtn.dataset.control = "recheck";
+		checkBtn.textContent = "Revérifier";
+		checkBtn.addEventListener("click", () => recheck(task));
+		buttons.appendChild(checkBtn);
+
+		const doneLabel = document.createElement("label");
+		const doneBox = document.createElement("input");
+		doneBox.type = "checkbox";
+		doneBox.dataset.control = "done";
+		doneBox.checked = done;
+		doneBox.addEventListener("change", () => {
+			setDone(task.id, doneBox.checked);
+			renderTask(task);
+		});
+		doneLabel.append(doneBox, " Traitée");
+		buttons.appendChild(doneLabel);
+
+		if(task.checkState) {
+			const state = document.createElement("span");
+			state.className = `check-state ${task.checkState.level}`;
+			state.textContent = task.checkState.text;
+			buttons.appendChild(state);
+		}
+
+		meta.appendChild(buttons);
+		li.appendChild(meta);
+		return li;
 	}
 
 	hideDoneInput.addEventListener("change", renderTasks);
