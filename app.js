@@ -459,16 +459,26 @@
 	let suggestionItems = [];
 	let activeSuggestion = -1;
 
+	function setSuggestionsOpen(open) {
+		communeSuggestions.hidden = !open;
+		communeInput.setAttribute("aria-expanded", String(open));
+		if(!open) { communeInput.removeAttribute("aria-activedescendant"); }
+	}
+
 	function renderSuggestions(areas) {
 		suggestionItems = areas;
 		activeSuggestion = -1;
+		communeInput.removeAttribute("aria-activedescendant");
 		communeSuggestions.replaceChildren();
 		if(!areas.length) {
-			communeSuggestions.hidden = true;
+			setSuggestionsOpen(false);
 			return;
 		}
 		areas.forEach((c, i) => {
 			const li = document.createElement("li");
+			li.id = `commune-suggestion-${i}`;
+			li.setAttribute("role", "option");
+			li.setAttribute("aria-selected", "false");
 			li.textContent = areaLabel(c) + " ";
 			const small = document.createElement("small");
 			small.textContent = `${areaCode(c)}${c.codesPostaux?.length ? ` · CP ${c.codesPostaux.join(", ")}` : ""}`;
@@ -479,17 +489,22 @@
 			});
 			communeSuggestions.appendChild(li);
 		});
-		communeSuggestions.hidden = false;
+		setSuggestionsOpen(true);
 	}
 
 	function highlightSuggestion(i) {
 		activeSuggestion = i;
-		[...communeSuggestions.children].forEach((li, idx) => li.classList.toggle("active", idx === i));
+		[...communeSuggestions.children].forEach((li, idx) => {
+			li.classList.toggle("active", idx === i);
+			li.setAttribute("aria-selected", String(idx === i));
+			if(idx === i) { li.scrollIntoView({ block: "nearest" }); }
+		});
+		communeInput.setAttribute("aria-activedescendant", `commune-suggestion-${i}`);
 	}
 
 	async function chooseSuggestion(i) {
 		const c = suggestionItems[i];
-		communeSuggestions.hidden = true;
+		setSuggestionsOpen(false);
 		if(!c) { return; }
 		communeInput.value = c.nom;
 		await selectArea(c.type, c.code);
@@ -544,11 +559,11 @@
 			chooseSuggestion(activeSuggestion);
 		}
 		else if(e.key === "Escape") {
-			communeSuggestions.hidden = true;
+			setSuggestionsOpen(false);
 		}
 	});
 
-	communeInput.addEventListener("blur", () => { communeSuggestions.hidden = true; });
+	communeInput.addEventListener("blur", () => { setSuggestionsOpen(false); });
 
 	sourceSelect.addEventListener("change", () => {
 		sourceCustom.hidden = sourceSelect.value !== "custom";
@@ -850,7 +865,31 @@
 		return isNaN(d) ? iso : d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 	}
 
+	// The list is rebuilt on every change: remember which control had focus so keyboard users
+	// stay where they were. If that task is now hidden, move to the same control on a neighbour.
+	function focusedTaskControl() {
+		const el = document.activeElement;
+		const li = el && taskList.contains(el) ? el.closest("li.task") : null;
+		if(!li || !el.dataset.control) { return null; }
+		return { id: li.dataset.taskId, control: el.dataset.control };
+	}
+
+	function restoreTaskFocus(saved) {
+		if(!saved) { return; }
+		const items = [...taskList.querySelectorAll("li.task")];
+		const ids = items.map(li => li.dataset.taskId);
+		let target = items[ids.indexOf(saved.id)];
+		if(!target) {
+			const order = tasks.map(t => t.id);
+			const from = order.indexOf(saved.id);
+			target = items.find(li => order.indexOf(li.dataset.taskId) > from) || items[items.length - 1];
+		}
+		const control = target?.querySelector(`[data-control="${saved.control}"]`);
+		(control || taskList).focus({ preventScroll: !control });
+	}
+
 	function renderTasks() {
+		const savedFocus = focusedTaskControl();
 		const total = tasks.length;
 		const doneCount = tasks.filter(t => isDone(t.id)).length;
 		countersEl.textContent = `${total - doneCount} à traiter · ${doneCount} traitée(s) · ${total} au total`;
@@ -863,6 +902,7 @@
 
 			const li = document.createElement("li");
 			li.className = "task" + (done ? " done" : "");
+			li.dataset.taskId = task.id;
 
 			const index = document.createElement("span");
 			index.className = "index";
@@ -906,11 +946,13 @@
 			open.href = viewerUrl(task);
 			open.target = "_blank";
 			open.rel = "noopener";
+			open.dataset.control = "open";
 			open.textContent = "Ouvrir dans Panoramax ↗";
 			buttons.appendChild(open);
 
 			const checkBtn = document.createElement("button");
 			checkBtn.type = "button";
+			checkBtn.dataset.control = "recheck";
 			checkBtn.textContent = "Revérifier";
 			checkBtn.addEventListener("click", () => recheck(task));
 			buttons.appendChild(checkBtn);
@@ -918,6 +960,7 @@
 			const doneLabel = document.createElement("label");
 			const doneBox = document.createElement("input");
 			doneBox.type = "checkbox";
+			doneBox.dataset.control = "done";
 			doneBox.checked = done;
 			doneBox.addEventListener("change", () => {
 				setDone(task.id, doneBox.checked);
@@ -938,6 +981,7 @@
 			fragment.appendChild(li);
 		});
 		taskList.replaceChildren(fragment);
+		restoreTaskFocus(savedFocus);
 	}
 
 	hideDoneInput.addEventListener("change", renderTasks);
